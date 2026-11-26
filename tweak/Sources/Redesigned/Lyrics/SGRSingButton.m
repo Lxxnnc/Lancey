@@ -48,7 +48,8 @@ static UIImage *singGlyph(void) {
 
 @implementation SGRSingButton {
     UIView *_track;      // the dark capsule behind the pill, as tall as the pill when it is open
-    UIView *_fill;       // the white capsule: the circle itself, growing up with the level when it is open
+    UIView *_clip;       // clips the fill to the circle, or to the pill's shape when it is open, so the fill's top is a straight line
+    UIView *_fill;       // the white level: the circle itself, growing up with the level when it is open, flat across its top
     UIButton *_button;   // holds no glass, so its alpha is free to fade
     CAShapeLayer *_ring;
     BOOL _ringShown;
@@ -79,11 +80,16 @@ static UIImage *singGlyph(void) {
     _track.userInteractionEnabled = NO;
     _track.alpha = 0;
     [self addSubview:_track];
+    // The fill has no rounding of its own: the clip around it rounds the bottom, and the level's top edge is straight.
+    _clip = [UIView new];
+    _clip.clipsToBounds = YES;
+    _clip.layer.cornerCurve = kCACornerCurveContinuous;
+    _clip.userInteractionEnabled = NO;
+    [self addSubview:_clip];
     _fill = [UIView new];
     _fill.backgroundColor = UIColor.whiteColor;
-    _fill.layer.cornerCurve = kCACornerCurveContinuous;
     _fill.userInteractionEnabled = NO;
-    [self addSubview:_fill];
+    [_clip addSubview:_fill];
 
     UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
     config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:kGlyph weight:UIImageSymbolWeightSemibold];
@@ -160,6 +166,16 @@ static UIImage *singGlyph(void) {
     return CGRectMake(-_widen / 2, side - height - up, side + _widen, height + up + down);
 }
 
+// What shapes the fill: the circle, or the pill's own shape when it is open.
+- (CGRect)clipFrame {
+    return _open ? [self trackFrame] : [self fillFrame];
+}
+
+- (CGRect)fillFrameInClip {
+    CGRect fill = [self fillFrame], clip = [self clipFrame];
+    return CGRectOffset(fill, -clip.origin.x, -clip.origin.y);
+}
+
 - (CGRect)levelFrame {
     CGFloat side = [self side];
     return CGRectMake(side - kLevelWidth, side - kPillHeight - kLevelHeight - kLevelGap, kLevelWidth, kLevelHeight);
@@ -170,9 +186,10 @@ static UIImage *singGlyph(void) {
 - (void)applyShape {
     CGFloat radius = ([self side] + (_open ? _widen : 0)) / 2;
     _track.layer.cornerRadius = radius;
-    _fill.layer.cornerRadius = radius;
+    _clip.layer.cornerRadius = radius;
     _track.frame = [self trackFrame];
-    _fill.frame = [self fillFrame];
+    _clip.frame = [self clipFrame];
+    _fill.frame = [self fillFrameInClip];
     _level.frame = [self levelFrame];
 }
 
@@ -182,7 +199,7 @@ static UIImage *singGlyph(void) {
     if (!_open) return;
     // Already headed there (the frames read back as the animation's end): nothing to start, as the download's
     // many refreshes ask.
-    if (CGRectEqualToRect(_fill.frame, [self fillFrame]) && CGRectEqualToRect(_track.frame, [self trackFrame]) &&
+    if (CGRectEqualToRect(_fill.frame, [self fillFrameInClip]) && CGRectEqualToRect(_clip.frame, [self clipFrame]) && CGRectEqualToRect(_track.frame, [self trackFrame]) &&
         _track.layer.cornerRadius == ([self side] + _widen) / 2) return;
     SGRAnimate(SGRMotionPress, ^{ [self applyShape]; }, nil);
 }
