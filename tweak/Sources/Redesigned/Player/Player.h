@@ -208,6 +208,6 @@ CGFloat SGRSeekShareAt(UISlider *slider, CGPoint point);
 // PlayerHeader.x with Spotify's more button on every pass; watching it again changes nothing.
 void SGRPlayerMenuWatch(UIView *button);
 
-// The Mixing pill over the timeline's right end while AutoMix blends (PlayerMixing.m); called as the duration
-// unit lays out, with its view and its slider.
-void SGRMixingPlace(UIView *host, UISlider *slider);
+// The status label under the timeline, centred on it: "Mixing" while AutoMix blends, "Sing" while Karaoke is on and
+// nothing is mixing (PlayerMixing.m); called as the duration unit lays out, with its view and its slider.
+void SGRPlayerStatusPlace(UIView *host, UISlider *slider);

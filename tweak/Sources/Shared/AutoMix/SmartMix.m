@@ -8,9 +8,13 @@
 //   one artist across albums                       a medium blend
 //   two artists                                    the longest blend (the Blend length row is the ceiling)
 //
-// It also says when a blend is playing, for the Mixing pill: the playing song has no more left than the pair's
-// blend length. Spotify's player takes a new setting at the next track change, so the plan is written as soon
-// as the next song is known, early in the playing one.
+// It also says when a blend is playing, for the Mixing label: the playing song has no more left than the pair's
+// blend length (the lead-up), and then, once the next song is current, the same length again from the moment it
+// became current (the hand-over: Spotify's crossfade starts fading the next song in from the first report of it,
+// not after the fade finishes, so the mixing is still going on past that report). Both windows use whatever blend
+// was actually in force for the song that just ended, smart or not: with Smart off, that is Spotify's one setting
+// for every pair, read live. Spotify's player takes a new setting at the next track change, so the plan is written
+// as soon as the next song is known, early in the playing one.
 //
 // Threading: main thread; the player state observer is called there.
 #import "Core/SGCore.h"
@@ -60,6 +64,13 @@ static NSInteger planFor(SPTPlayerState *state, id next, NSInteger ceiling) {
     SPTPlayerState *_last;
     NSTimer *_timer;
     NSString *_plannedNext;
+    // The hand-over, tracked independently of the plan above so it also holds with Smart off: the song last seen
+    // playing, the blend that was in force for it, and, once that song is gone, when its hand-over began and how
+    // long it runs.
+    NSString *_prevURI;
+    NSInteger _prevBlend;
+    NSDate *_handoverAt;
+    NSInteger _handoverMs;
 }
 
 - (void)setMixing:(BOOL)mixing {
@@ -93,7 +104,7 @@ static NSInteger planFor(SPTPlayerState *state, id next, NSInteger ceiling) {
         SGLog(@"smart mix: %@ into %@: %@", uri, _plannedNext, ms ? [NSString stringWithFormat:@"%ld ms", (long)ms] : @"no blend");
     }
     if (!_timer) {
-        // Position moves between reports, so the pill asks the clock a few times a second.
+        // Position moves between reports, so the label asks the clock a few times a second.
         __weak SGSmartMix *weak = self;
         _timer = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) { [weak tick]; }];
     }
@@ -105,18 +116,34 @@ static NSInteger planFor(SPTPlayerState *state, id next, NSInteger ceiling) {
 
 - (void)tick {
     SPTPlayerState *state = _last;
-    NSInteger blend = sg_plannedMs;
-    if (!SGFlag(SGKeyAutoMixSmart, YES)) {
-        // Without the plan, Spotify's one blend length is the length of every blend.
-        SGTransitionSettings s;
-        blend = SGTransitionSettingsRead(&s) && s.crossfade ? s.milliseconds : 0;
-    } else if (![sg_plannedFor isEqualToString:SGURIString(state.track.URI) ?: @""]) {
-        blend = 0;
+    if (!state || !SGFlag(SGKeyAutoMix, NO) || state.options.repeatingTrack) { [self setMixing:NO]; return; }
+    NSString *uri = SGURIString(state.track.URI) ?: @"";
+    NSInteger blend = 0;
+    if (!state.isPaused) {
+        if (SGFlag(SGKeyAutoMixSmart, YES)) {
+            blend = [sg_plannedFor isEqualToString:uri] ? sg_plannedMs : 0;
+        } else {
+            // Without the plan, Spotify's one blend length is the length of every blend.
+            SGTransitionSettings s;
+            blend = SGTransitionSettingsRead(&s) && s.crossfade ? s.milliseconds : 0;
+        }
     }
-    if (!state || !SGFlag(SGKeyAutoMix, NO) || state.isPaused || !blend || state.options.repeatingTrack) { [self setMixing:NO]; return; }
-    double elapsed = [NSDate.date timeIntervalSinceDate:state.timestamp] * state.playbackSpeed;
-    double left = state.duration - (state.positionAsOfTimestamp + elapsed);
-    [self setMixing:left > 0 && left <= blend / 1000.0];
+    if (![uri isEqualToString:_prevURI]) {
+        // The song changed: whatever blend was in force for the one before is now its hand-over into this one,
+        // playing out from this moment, however the pre-boundary countdown below had it timed.
+        if (_prevBlend > 0) { _handoverAt = NSDate.date; _handoverMs = _prevBlend; }
+        _prevURI = uri;
+        _prevBlend = 0;
+    }
+    if (blend > 0) _prevBlend = blend;
+    BOOL leadUp = NO;
+    if (blend > 0) {
+        double elapsed = [NSDate.date timeIntervalSinceDate:state.timestamp] * state.playbackSpeed;
+        double left = state.duration - (state.positionAsOfTimestamp + elapsed);
+        leadUp = left > 0 && left <= blend / 1000.0;
+    }
+    BOOL handover = _handoverAt && -[_handoverAt timeIntervalSinceNow] < _handoverMs / 1000.0;
+    [self setMixing:leadUp || handover];
 }
 
 @end

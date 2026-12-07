@@ -19,7 +19,8 @@
 
 // Smart blend: with AutoMix on, each pair of songs gets its own blend length (see SmartMix.m). Default on.
 #define SGKeyAutoMixSmart @"spotifyglass.automix.smart"
-// The "Mixing" pill over the player's timeline while a blend is playing (the redesigned player). Default on.
+// The "Mixing" label under the player's timeline while a blend is playing (the redesigned player); loses out to
+// nothing (Sing's own "Sing" label gives way to it, not the other way around). Default on.
 #define SGKeyAutoMixPill @"spotifyglass.automix.pill"
 
 typedef NS_ENUM(NSInteger, SGAutoMixStyle) { SGAutoMixBeatMatched, SGAutoMixCrossfade };
